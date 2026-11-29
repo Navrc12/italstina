@@ -272,6 +272,10 @@ function variants(ans,lang){
 const ART=/^(il|lo|la|i|gli|le|l'|un|uno|una|un')\s*/;
 function lev(a,b){const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;
   for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
+function ph(x){x=strip(String(x).toLowerCase()).replace(/[^a-z' ]/g,'').replace(/'/g,'').replace(ART,'');
+  return x.replace(/tsch|tch|tsh/g,'č').replace(/sc(?=[ei])/g,'š').replace(/sch/g,'sk').replace(/ch/g,'k').replace(/gh/g,'g')
+   .replace(/ci(?=[aou])/g,'č').replace(/c(?=[ei])/g,'č').replace(/gli/g,'li').replace(/gn/g,'nj').replace(/[cq]/g,'k').replace(/h/g,'')
+   .replace(/y/g,'i').replace(/w/g,'v').replace(/\s+/g,'').replace(/(.)\1+/g,'$1')}
 function check(input,ans,lang,sp){
   const u=clean(input).replace(/,/g,' ').replace(/\s+/g,' ').trim();if(!u)return{ok:false};
   const vs=variants(ans,lang),vsc=vs.map(v=>v.replace(/,/g,' ').replace(/\s+/g,' ').trim());
@@ -280,7 +284,9 @@ function check(input,ans,lang,sp){
   for(const v of vsc){
     if(strip(v)===us)return sp?{ok:true}:{ok:true,note:'Pozor na přízvuky / čárky: '+v};
     if(sp&&(' '+us+' ').includes(' '+strip(v)+' '))return{ok:true};
-    if(lang==='it'&&strip(v.replace(ART,''))===strip(u.replace(ART,'')))return{ok:true,note:'Správně je se členem: '+v};
+    if(lang==='it'&&strip(v.replace(ART,''))===strip(u.replace(ART,'')))return sp?{ok:true}:{ok:true,note:'Správně je se členem: '+v};
+    if(sp&&lang==='it'){const a=ph(v),b=ph(u);if(a&&b){const d=lev(a,b),t=a.length<=2?0:a.length<=4?1:Math.max(2,Math.floor(a.length*0.34));
+      if(d<=t)return{ok:true,note:'Uznávám. Přesně: '+v}}}
     const tol=sp?(v.length>=10?3:v.length>=6?2:v.length>=3?1:0):(v.length>=12?2:v.length>=5?1:0);
     if(tol&&lev(strip(v),us)<=tol)return{ok:true,note:(sp?'Uznávám. Přesně: ':'Skoro, překlep. Správně: ')+v};
   }
@@ -307,14 +313,14 @@ let asrP=null,lastPct=-1;
 const LOG=[];
 function dlog(m){LOG.push(new Date().toLocaleTimeString('cs-CZ')+'  '+m);if(LOG.length>120)LOG.shift();const el=document.getElementById('diagTxt');if(el)el.textContent=LOG.join('\n')}
 function loadASR(){if(asrP)return asrP;
-  dlog('Načítám rozpoznávání řeči (whisper-tiny)…');
+  dlog('Načítám rozpoznávání řeči (whisper-base)…');
   asrP=(async()=>{const T=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.6');
     dlog('Knihovna načtena');T.env.allowLocalModels=false;
     const prog={};
-    const asr=await T.pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{dtype:'q8',device:'wasm',
+    const asr=await T.pipeline('automatic-speech-recognition','Xenova/whisper-base',{dtype:'q8',device:'wasm',
       progress_callback:p=>{if(p.status==='progress'&&p.file&&p.total){prog[p.file]=[p.loaded,p.total];
         let l=0,t=0;for(const k in prog){l+=prog[k][0];t+=prog[k][1]}const pct=Math.round(l/t*100);
-        if(!mrActive())micMsg('Stahuji rozpoznávání řeči (jen poprvé, asi 40 MB): '+pct+' %');
+        if(!mrActive())micMsg('Stahuji rozpoznávání řeči (jen poprvé, asi 80 MB): '+pct+' %');
         if(pct>=lastPct+20){lastPct=pct;dlog('Stahování '+pct+' %')}}}});
     dlog('Rozpoznávání řeči připraveno');return asr})();
   asrP.catch(async e=>{dlog('CHYBA načtení: '+(e&&e.message||e));asrP=null;lastPct=-1;try{await caches.delete('transformers-cache')}catch(x){}});
@@ -337,7 +343,6 @@ function whisperDict(){let hp=()=>{},hf=()=>{},hs=()=>{},mr=null,chunks=[],timer
   mrActive=()=>!!mr;
   async function finish(){if(!mr)return;const m=mr,my=chunks,seq=mySeq;mr=null;busy=true;clearTimeout(timer);
     const blob=await new Promise(r=>{m.onstop=()=>r(new Blob(my,{type:m.mimeType||'audio/mp4'}));try{m.stop()}catch(e){r(new Blob(my,{type:m.mimeType||'audio/mp4'}))}});
-    if(IS_IOS)releaseMic();
     hs({state:'idle',reason:'stopped'});micMsg('Rozpoznávám…');dlog('Nahráno '+Math.round(blob.size/1024)+' kB ('+(blob.type||'?')+')');
     try{const audio=await toMono16k(blob);
       if(audio.length<4000){busy=false;return micErr('empty')}
@@ -491,7 +496,7 @@ function grade(ok){
     if(!Q.requeued.has(k)){Q.requeued.add(k);const nq={...q,again:true};Q.list.splice(Math.min(Q.list.length,Q.pos+4),0,nq)}}
 }
 function answer_(ok,answer,note){
-  if(dictOn&&dict)dict.stop().catch(()=>{});curIn=null;if(IS_IOS&&!(dict&&dict.busy))releaseMic();
+  if(dictOn&&dict)dict.stop().catch(()=>{});curIn=null;
   grade(ok);
   const fbar=$('#qmain .bar');if(fbar)fbar.hidden=true;
   const it=Q.list[Q.pos].item;
