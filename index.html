@@ -39,7 +39,7 @@ header.top p{margin:6px 0 0;opacity:.9;font-size:15px}
 main{flex:1;padding:16px}
 h2{font-size:17px;margin:22px 0 10px;font-weight:800}
 h2:first-child{margin-top:4px}
-.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .chip{border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:14px;padding:10px 12px;font:inherit;font-weight:700;min-height:44px;cursor:pointer;text-align:left}
 .chip small{display:block;font-weight:600;color:var(--mut);font-size:13px}
 .chip[aria-pressed=true]{border-color:var(--g);background:var(--g2);color:var(--gd)}
@@ -76,7 +76,8 @@ h2:first-child{margin-top:4px}
 .ans:focus{outline:none;border-color:var(--g)}
 .acc{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .acc button{width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:18px;font-weight:700;cursor:pointer}
-.mic{width:72px;height:72px;border-radius:50%;border:0;background:var(--r);color:#fff;display:grid;place-items:center;margin:18px auto 0;cursor:pointer;box-shadow:0 4px 0 #9c2c1c}.mic svg{width:32px;height:32px}.mic.on{animation:pulse 1s infinite}@keyframes pulse{50%{transform:scale(1.08)}}
+.mic{width:72px;height:72px;border-radius:50%;border:0;background:var(--r);color:#fff;display:grid;place-items:center;margin:18px auto 0;cursor:pointer;box-shadow:0 4px 0 #9c2c1c}.mic svg{width:32px;height:32px}.mic.on{animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.6}}
+.diag{margin-top:10px;font-size:13px}.diag summary{cursor:pointer;color:var(--mut);font-weight:700;padding:8px 0}.diag pre{white-space:pre-wrap;background:var(--card);border:2px solid var(--line);border-radius:12px;padding:10px;max-height:220px;overflow:auto;font-size:12px}
 .hint{background:var(--y);color:var(--yd);border-radius:14px;padding:10px 12px;font-size:14px;font-weight:600;margin-top:10px}
 .reveal{margin-top:16px;background:var(--g2);border-radius:16px;padding:16px;display:flex;align-items:center;gap:12px}
 .reveal .qtext{font-size:24px;color:var(--gd)}
@@ -220,7 +221,7 @@ async function save(k,data){
   if(nx)save(k,nx);
 }
 let progTimer=0;
-const saveProg=()=>{clearTimeout(progTimer);progTimer=setTimeout(()=>save('progress',{p:S.prog}),1200)};
+const saveProg=()=>{lsSet('prog',S.prog);clearTimeout(progTimer);progTimer=setTimeout(()=>save('progress',{p:S.prog}),1200)};
 
 function hash(s){let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)}
 function allLessons(){
@@ -240,7 +241,7 @@ function renderHome(){
     const its=itemsOf(l).filter(i=>S.set.kind==='b'||i.t===S.set.kind);
     const know=its.filter(i=>(S.prog[i.k]||[0])[0]>=2).length,seen=its.filter(i=>(S.prog[i.k]||[0,0])[1]>=1).length;
     const pk=its.length?Math.round(know/its.length*100):0,ps=its.length?Math.round(seen/its.length*100):0;
-    return `<button class="chip" data-n="${l.n}" aria-pressed="${S.set.lessons.includes(l.n)}">${esc(l.title)}<small>${its.length} · prošel ${ps} % · umím ${pk} %</small><div class="meter"><i style="width:${ps}%"></i><b style="width:${pk}%"></b></div></button>`}).join('');
+    return `<button class="chip" data-n="${l.n}" aria-pressed="${S.set.lessons.includes(l.n)}">${esc(l.title)}<small>${its.length} položek</small><small>prošel ${ps} % · umím ${pk} %</small><div class="meter"><i style="width:${ps}%"></i><b style="width:${pk}%"></b></div></button>`}).join('');
   for(const seg of document.querySelectorAll('#home .seg'))for(const b of seg.children)b.setAttribute('aria-pressed',String(S.set[seg.dataset.k])===b.dataset.v);
   const hard=pool().filter(i=>{const p=S.prog[i.k];return p&&p[0]===0&&p[2]>0}).length;
   $('#hardBtn').hidden=!hard;$('#hardBtn').textContent=`Procvičit chyby (${hard})`;
@@ -287,11 +288,11 @@ function check(input,ans,lang,sp){
 }
 
 // ---------- dictation ----------
-let dict=null,dictBound=false,dictOn=false,curIn=null,lastAlts=null;
+let dict=null,dictBound=false,dictOn=false,curIn=null,lastAlts=null,qSeq=0;
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 function bindDict(){if(dictBound||!dict)return;dictBound=true;
   dict.onPartial(({text})=>{if(curIn)curIn.value=text});
-  dict.onFinal(({text,alts})=>{if(!curIn)return;lastAlts=alts||null;curIn.value=text;dict.stop().catch(()=>{});const f=$('#tf');if(f&&text.trim())f.requestSubmit()});
+  dict.onFinal(({text,alts,seq})=>{if(!curIn||(seq!==undefined&&seq!==qSeq))return;lastAlts=alts||null;curIn.value=text;dict.stop().catch(()=>{});const f=$('#tf');if(f&&text.trim())f.requestSubmit()});
   dict.onState(({state})=>{dictOn=state==='listening';const b=$('#micBtn');if(b)b.classList.toggle('on',dictOn)})}
 // ---------- mikrofon v prohlížeči (Safari / Chrome) ----------
 function micMsg(t,bad){const m=document.getElementById('micMsg');if(!m)return;m.style.color=bad?'var(--rd)':'';m.textContent=t}
@@ -299,48 +300,65 @@ function micErr(c){if(c==='aborted')return;
   micMsg(c==='no-speech'||c==='empty'?'Nic jsem neslyšel. Klepněte na mikrofon, řekněte odpověď a klepněte znovu.':
   (c==='not-allowed'||c==='not_granted'||c==='NotAllowedError')?'Mikrofon není povolený. Povolte ho v nastavení prohlížeče pro tuto stránku.':
   c==='network'?'Rozpoznávání řeči potřebuje internet.':c==='load'?'Rozpoznávání řeči se nepodařilo stáhnout. Zkontrolujte internet a zkuste to znovu.':
-  'Rozpoznávání se nepovedlo ('+c+'). Zkuste to znovu.',true)}
+  'Rozpoznávání se nepovedlo. Zkuste to znovu, případně otevřete „Co se děje?“.',true);dlog('Hláška: '+c)}
 const IS_IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 // --- vlastní rozpoznávání (Whisper) přímo v zařízení: funguje i v iPhonu ---
-let asrP=null;
+let asrP=null,lastPct=-1;
+const LOG=[];
+function dlog(m){LOG.push(new Date().toLocaleTimeString('cs-CZ')+'  '+m);if(LOG.length>120)LOG.shift();const el=document.getElementById('diagTxt');if(el)el.textContent=LOG.join('\n')}
 function loadASR(){if(asrP)return asrP;
+  dlog('Načítám rozpoznávání řeči (whisper-tiny)…');
   asrP=(async()=>{const T=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.6');
-    T.env.allowLocalModels=false;
+    dlog('Knihovna načtena');T.env.allowLocalModels=false;
     const prog={};
-    return await T.pipeline('automatic-speech-recognition','Xenova/whisper-base',{dtype:'q8',device:'wasm',
+    const asr=await T.pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{dtype:'q8',device:'wasm',
       progress_callback:p=>{if(p.status==='progress'&&p.file&&p.total){prog[p.file]=[p.loaded,p.total];
-        let l=0,t=0;for(const k in prog){l+=prog[k][0];t+=prog[k][1]}
-        micMsg('Stahuji rozpoznávání řeči (jen poprvé, asi 80 MB): '+Math.round(l/t*100)+' %')}}})})();
-  asrP.catch(()=>{asrP=null});return asrP}
+        let l=0,t=0;for(const k in prog){l+=prog[k][0];t+=prog[k][1]}const pct=Math.round(l/t*100);
+        if(!mrActive())micMsg('Stahuji rozpoznávání řeči (jen poprvé, asi 40 MB): '+pct+' %');
+        if(pct>=lastPct+20){lastPct=pct;dlog('Stahování '+pct+' %')}}}});
+    dlog('Rozpoznávání řeči připraveno');return asr})();
+  asrP.catch(async e=>{dlog('CHYBA načtení: '+(e&&e.message||e));asrP=null;lastPct=-1;try{await caches.delete('transformers-cache')}catch(x){}});
+  return asrP}
 async function toMono16k(blob){const buf=await blob.arrayBuffer();const AC=window.AudioContext||window.webkitAudioContext;const ac=new AC();
   const ab=await new Promise((res,rej)=>{const r=ac.decodeAudioData(buf,res,rej);if(r&&r.then)r.then(res,rej)});
   try{ac.close()}catch(e){}
-  const n=Math.max(1,Math.ceil(ab.duration*16000));const off=new OfflineAudioContext(1,n,16000);
-  const src=off.createBufferSource();src.buffer=ab;src.connect(off.destination);src.start();const r=await off.startRendering();return r.getChannelData(0)}
+  const OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  const n=Math.max(1,Math.ceil(ab.duration*16000));const off=new OAC(1,n,16000);
+  const src=off.createBufferSource();src.buffer=ab;src.connect(off.destination);src.start(0);
+  const r=await new Promise((res,rej)=>{off.oncomplete=e=>res(e.renderedBuffer);const pr=off.startRendering();if(pr&&pr.then)pr.then(res,rej)});
+  dlog('Zvuk: '+ab.duration.toFixed(1)+' s');return r.getChannelData(0)}
 let micStream=null;
 async function getMic(){if(micStream&&micStream.getTracks().some(t=>t.readyState==='live'))return micStream;
-  micStream=await navigator.mediaDevices.getUserMedia({audio:true});return micStream}
+  micStream=await navigator.mediaDevices.getUserMedia({audio:true});dlog('Mikrofon povolen');return micStream}
 function releaseMic(){if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}}
 const JUNK=/amara|sottotitoli|sottotitolo|iscriviti|grazie per la visione|a tutti per la visione/i;
-function whisperDict(){let hp=()=>{},hf=()=>{},hs=()=>{},mr=null,stream=null,chunks=[],timer=0,busy=false;
-  async function finish(){if(!mr)return;const m=mr;mr=null;clearTimeout(timer);
-    const blob=await new Promise(r=>{m.onstop=()=>r(new Blob(chunks,{type:m.mimeType||'audio/mp4'}));try{m.stop()}catch(e){r(new Blob(chunks))}});
-    stream=null;
-    hs({state:'idle',reason:'stopped'});busy=true;micMsg('Rozpoznávám…');
-    try{const [asr,audio]=await Promise.all([loadASR(),toMono16k(blob)]);
+let mrActive=()=>false;
+function whisperDict(){let hp=()=>{},hf=()=>{},hs=()=>{},mr=null,chunks=[],timer=0,busy=false,starting=false,mySeq=0;
+  mrActive=()=>!!mr;
+  async function finish(){if(!mr)return;const m=mr,my=chunks,seq=mySeq;mr=null;busy=true;clearTimeout(timer);
+    const blob=await new Promise(r=>{m.onstop=()=>r(new Blob(my,{type:m.mimeType||'audio/mp4'}));try{m.stop()}catch(e){r(new Blob(my,{type:m.mimeType||'audio/mp4'}))}});
+    if(IS_IOS)releaseMic();
+    hs({state:'idle',reason:'stopped'});micMsg('Rozpoznávám…');dlog('Nahráno '+Math.round(blob.size/1024)+' kB ('+(blob.type||'?')+')');
+    try{const audio=await toMono16k(blob);
       if(audio.length<4000){busy=false;return micErr('empty')}
+      const asr=await loadASR();micMsg('Rozpoznávám…');
       const out=await asr(audio,{language:'italian',task:'transcribe'});
-      let text=(out&&out.text||'').trim();if(JUNK.test(text))text='';
-      busy=false;if(!text)return micErr('empty');micMsg('Slyšel jsem: '+text);hf({text})}
-    catch(e){busy=false;micErr(asrP?'error':'load')}}
+      let text=(out&&out.text||'').trim();dlog('Rozpoznáno: „'+text+'“');if(JUNK.test(text))text='';
+      busy=false;if(!text)return micErr('empty');
+      if(seq!==qSeq){dlog('(odpověď patřila k předchozí otázce, ignoruji)');return}
+      micMsg('Slyšel jsem: '+text);hf({text})}
+    catch(e){busy=false;const msg=(e&&e.message||String(e)).slice(0,140);dlog('CHYBA: '+msg);micErr(asrP===null?'load':'error: '+msg)}}
   return{onPartial(f){hp=f},onFinal(f){hf=f},onState(f){hs=f},
-    async start(){if(busy)return;if(mr)return finish();
-      loadASR();chunks=[];
-      try{stream=await getMic()}catch(e){micErr(e&&e.name||'not-allowed');return}
-      mr=new MediaRecorder(stream);mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};mr.start();
-      hs({state:'listening'});micMsg('Poslouchám… řekněte odpověď a klepněte na mikrofon znovu.');
-      timer=setTimeout(finish,6000)},
-    stop(){return finish()}}}
+    async start(){if(busy||starting)return;if(mr)return finish();starting=true;
+      try{loadASR().catch(()=>{});
+        let st;try{st=await getMic()}catch(e){dlog('Mikrofon odmítnut: '+(e&&e.name));micErr(e&&e.name||'not-allowed');return}
+        const my=[];chunks=my;mySeq=qSeq;
+        mr=new MediaRecorder(st);mr.ondataavailable=e=>{if(e.data&&e.data.size)my.push(e.data)};mr.start();dlog('Nahrávám ('+(mr.mimeType||'?')+')');
+        hs({state:'listening'});micMsg('Poslouchám… řekněte odpověď a klepněte na mikrofon znovu.');
+        timer=setTimeout(finish,6000)}
+      finally{starting=false}},
+    stop(){return finish()},
+    get busy(){return busy||!!mr}}}
 // --- rozpoznávání v prohlížeči (Chrome na Macu); při chybě přepne na vlastní ---
 function nativeDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   let rec=null,hp=()=>{},hf=()=>{},hs=()=>{},fallback=null;
@@ -348,7 +366,7 @@ function nativeDict(){const SR=window.SpeechRecognition||window.webkitSpeechReco
     start(){if(fallback)return fallback.start();return new Promise(res=>{try{rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=5;
       rec.onstart=()=>{hs({state:'listening'});micMsg('Poslouchám… řekněte odpověď italsky.');res()};
       rec.onresult=e=>{let fin='',int='',alts=[];for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal){fin+=r[0].transcript;for(let j=0;j<r.length;j++)alts.push(r[j].transcript)}else int+=r[0].transcript}
-        if(int)hp({text:int});if(fin)hf({text:fin,alts})};
+        if(int)hp({text:int});if(fin)hf({text:fin,alts,seq:qSeq})};
       rec.onerror=e=>{hs({state:'idle',reason:e.error});
         if(['no-speech','aborted','not-allowed'].includes(e.error))micErr(e.error);
         else{fallback=whisperDict();fallback.onPartial(hp);fallback.onFinal(hf);fallback.onState(hs);micMsg('Přepínám na vlastní rozpoznávání. Klepněte na mikrofon znovu.')}
@@ -357,6 +375,7 @@ function nativeDict(){const SR=window.SpeechRecognition||window.webkitSpeechReco
     stop(){if(fallback)return fallback.stop();try{rec&&rec.stop()}catch(e){}return Promise.resolve()}};
   return api}
 function makeDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  dlog('Zařízení: '+(IS_IOS?'iPhone/iPad':'počítač')+', rozpoznávání v prohlížeči: '+(SR?'ano':'ne')+', WebAssembly: '+(typeof WebAssembly==='object'?'ano':'ne'));
   if(SR&&!IS_IOS)return nativeDict();
   if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder)return whisperDict();
   return null}
@@ -403,6 +422,8 @@ function makeQ(item,all){
 }
 function start(items){
   if(!items.length)return;
+  if(S.set.mode==='speak'&&dict&&!(window.SpeechRecognition||window.webkitSpeechRecognition)&&typeof loadASR==='function')loadASR().catch(()=>{});
+  if(S.set.mode==='speak'&&dict&&IS_IOS)loadASR().catch(()=>{});
   const all=pool();
   Q={list:items.map(i=>makeQ(i,all)),pos:0,right:0,wrong:[],streak:0,requeued:new Set(),all,total:items.length,answered:0};
   show('quiz');renderQ();
@@ -412,6 +433,7 @@ $('#hardBtn').onclick=()=>start(pool().filter(i=>{const p=S.prog[i.k];return p&&
 $('#quitBtn').onclick=()=>{releaseMic();save('progress',{p:S.prog});renderHome();show('home')};
 
 function renderQ(){
+  qSeq++;
   const q=Q.list[Q.pos],it=q.item;
   $('#progBar').style.width=(Q.answered/(Q.total+Q.requeued.size)*100)+'%';
   $('#streak').textContent=Q.streak>=3?Q.streak+'× v řadě':'';
@@ -433,12 +455,13 @@ function renderQ(){
   }else if(q.mode==='type'||q.mode==='speak'){
     const isIt=q.dir==='cz',sp=q.mode==='speak';
     h+=`<form id="tf" autocomplete="off"><input class="ans" id="ti" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" lang="${isIt?'it':'cs'}" placeholder="${isIt?'Napište italsky':'Napište česky'}">
-      ${sp&&dict?`<button type="button" class="mic" id="micBtn" aria-label="Mluvit">${MIC}</button><p class="small" id="micMsg" style="text-align:center;margin:6px 0 0">Klepněte na mikrofon, řekněte odpověď italsky a klepněte znovu</p>`:''}
+      ${sp&&dict?`<button type="button" class="mic" id="micBtn" aria-label="Mluvit">${MIC}</button><p class="small" id="micMsg" style="text-align:center;margin:6px 0 0">Klepněte na mikrofon, řekněte odpověď italsky a klepněte znovu</p><details class="diag"><summary>Co se děje?</summary><pre id="diagTxt"></pre><button type="button" class="link" id="diagCopy">Kopírovat</button></details>`:''}
       ${sp?`<div class="hint">Nejde mikrofon? Klepněte do políčka a použijte mikrofon na klávesnici (italská klávesnice).</div>`:''}
       ${isIt&&!sp?`<div class="acc">${['à','è','é','ì','ò','ù',"'"].map(c=>`<button type="button" data-c="${c}">${c}</button>`).join('')}</div>`:''}
       <div class="bar" style="padding-inline:0"><button class="btn" type="submit">Zkontrolovat</button><button class="link" type="button" id="dunno" style="width:100%">Nevím</button></div></form>`;
     $('#qmain').innerHTML=h;
     const ti=$('#ti');curIn=ti;lastAlts=null;if(!(sp&&dict))setTimeout(()=>ti.focus(),50);
+    {const dt=$('#diagTxt');if(dt)dt.textContent=LOG.join('\n');const dc=$('#diagCopy');if(dc)dc.onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(LOG.join('\n')).then(()=>{dc.textContent='Zkopírováno'},()=>{dc.textContent='Kopírování nešlo, pošlete snímek obrazovky'})}}
     if(sp&&dict){bindDict();$('#micBtn').onclick=()=>{if(dictOn){dict.stop().catch(()=>{});return}ti.value='';dict.start().catch(e=>micErr(e&&e.code||'error'))}}
     $('#tf').onclick=e=>{const c=e.target.closest('[data-c]');if(!c)return;const p=ti.selectionStart??ti.value.length;ti.value=ti.value.slice(0,p)+c.dataset.c+ti.value.slice(ti.selectionEnd??p);ti.focus();ti.setSelectionRange(p+1,p+1)};
     $('#dunno').onclick=()=>{if(Q.locked)return;Q.locked=true;answer_(false,answer)};
@@ -468,7 +491,7 @@ function grade(ok){
     if(!Q.requeued.has(k)){Q.requeued.add(k);const nq={...q,again:true};Q.list.splice(Math.min(Q.list.length,Q.pos+4),0,nq)}}
 }
 function answer_(ok,answer,note){
-  if(dictOn&&dict)dict.stop().catch(()=>{});curIn=null;
+  if(dictOn&&dict)dict.stop().catch(()=>{});curIn=null;if(IS_IOS&&!(dict&&dict.busy))releaseMic();
   grade(ok);
   const fbar=$('#qmain .bar');if(fbar)fbar.hidden=true;
   const it=Q.list[Q.pos].item;
@@ -586,7 +609,8 @@ async function boot(){
   try{const r=await fetch('lessons.json');S.base=(await r.json()).lessons}catch(e){S.base=[]}
   renderHome();
   $('#storeNote').textContent='Pokrok se ukládá v tomto zařízení.';
-  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+  try{if(window.caches&&!localStorage.getItem('itq-cachefix7')){caches.delete('transformers-cache');localStorage.setItem('itq-cachefix7','1')}}catch(e){}
+  if('serviceWorker' in navigator){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.register('sw.js').catch(()=>{});let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!rl){rl=true;location.reload()}})}
   const C=window.claude;if(!C||!C.use){
     dict=makeDict();
     $('#srcSeg').hidden=true;$('#srcPhoto').hidden=true;$('#srcText').hidden=false;
