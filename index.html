@@ -292,16 +292,68 @@ function bindDict(){if(dictBound||!dict)return;dictBound=true;
   dict.onFinal(({text})=>{if(!curIn)return;curIn.value=text;dict.stop().catch(()=>{});const f=$('#tf');if(f&&text.trim())f.requestSubmit()});
   dict.onState(({state})=>{dictOn=state==='listening';const b=$('#micBtn');if(b)b.classList.toggle('on',dictOn)})}
 // ---------- mikrofon v prohlížeči (Safari / Chrome) ----------
-function webDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return null;
-  let rec=null,hp=()=>{},hf=()=>{},hs=()=>{};
+function micMsg(t,bad){const m=document.getElementById('micMsg');if(!m)return;m.style.color=bad?'var(--rd)':'';m.textContent=t}
+function micErr(c){if(c==='aborted')return;
+  micMsg(c==='no-speech'||c==='empty'?'Nic jsem neslyšel. Klepněte na mikrofon, řekněte odpověď a klepněte znovu.':
+  (c==='not-allowed'||c==='not_granted'||c==='NotAllowedError')?'Mikrofon není povolený. Povolte ho v nastavení prohlížeče pro tuto stránku.':
+  c==='network'?'Rozpoznávání řeči potřebuje internet.':c==='load'?'Rozpoznávání řeči se nepodařilo stáhnout. Zkontrolujte internet a zkuste to znovu.':
+  'Rozpoznávání se nepovedlo ('+c+'). Zkuste to znovu.',true)}
+const IS_IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+// --- vlastní rozpoznávání (Whisper) přímo v zařízení: funguje i v iPhonu ---
+let asrP=null;
+function loadASR(){if(asrP)return asrP;
+  asrP=(async()=>{const T=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.6');
+    T.env.allowLocalModels=false;
+    const prog={};
+    return await T.pipeline('automatic-speech-recognition','Xenova/whisper-base',{dtype:'q8',device:'wasm',
+      progress_callback:p=>{if(p.status==='progress'&&p.file&&p.total){prog[p.file]=[p.loaded,p.total];
+        let l=0,t=0;for(const k in prog){l+=prog[k][0];t+=prog[k][1]}
+        micMsg('Stahuji rozpoznávání řeči (jen poprvé, asi 80 MB): '+Math.round(l/t*100)+' %')}}})})();
+  asrP.catch(()=>{asrP=null});return asrP}
+async function toMono16k(blob){const buf=await blob.arrayBuffer();const AC=window.AudioContext||window.webkitAudioContext;const ac=new AC();
+  const ab=await new Promise((res,rej)=>{const r=ac.decodeAudioData(buf,res,rej);if(r&&r.then)r.then(res,rej)});
+  try{ac.close()}catch(e){}
+  const n=Math.max(1,Math.ceil(ab.duration*16000));const off=new OfflineAudioContext(1,n,16000);
+  const src=off.createBufferSource();src.buffer=ab;src.connect(off.destination);src.start();const r=await off.startRendering();return r.getChannelData(0)}
+const JUNK=/amara|sottotitoli|sottotitolo|iscriviti|grazie per la visione|a tutti per la visione/i;
+function whisperDict(){let hp=()=>{},hf=()=>{},hs=()=>{},mr=null,stream=null,chunks=[],timer=0,busy=false;
+  async function finish(){if(!mr)return;const m=mr;mr=null;clearTimeout(timer);
+    const blob=await new Promise(r=>{m.onstop=()=>r(new Blob(chunks,{type:m.mimeType||'audio/mp4'}));try{m.stop()}catch(e){r(new Blob(chunks))}});
+    if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+    hs({state:'idle',reason:'stopped'});busy=true;micMsg('Rozpoznávám…');
+    try{const [asr,audio]=await Promise.all([loadASR(),toMono16k(blob)]);
+      if(audio.length<4000){busy=false;return micErr('empty')}
+      const out=await asr(audio,{language:'italian',task:'transcribe'});
+      let text=(out&&out.text||'').trim();if(JUNK.test(text))text='';
+      busy=false;if(!text)return micErr('empty');micMsg('Slyšel jsem: '+text);hf({text})}
+    catch(e){busy=false;micErr(asrP?'error':'load')}}
   return{onPartial(f){hp=f},onFinal(f){hf=f},onState(f){hs=f},
-    start(){return new Promise((res,rej)=>{try{rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
-      rec.onstart=()=>{hs({state:'listening'});res()};
+    async start(){if(busy)return;if(mr)return finish();
+      loadASR();chunks=[];
+      try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){micErr(e&&e.name||'not-allowed');return}
+      mr=new MediaRecorder(stream);mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};mr.start();
+      hs({state:'listening'});micMsg('Poslouchám… řekněte odpověď a klepněte na mikrofon znovu.');
+      timer=setTimeout(finish,6000)},
+    stop(){return finish()}}}
+// --- rozpoznávání v prohlížeči (Chrome na Macu); při chybě přepne na vlastní ---
+function nativeDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  let rec=null,hp=()=>{},hf=()=>{},hs=()=>{},fallback=null;
+  const api={onPartial(f){hp=f;fallback&&fallback.onPartial(f)},onFinal(f){hf=f;fallback&&fallback.onFinal(f)},onState(f){hs=f;fallback&&fallback.onState(f)},
+    start(){if(fallback)return fallback.start();return new Promise(res=>{try{rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.continuous=false;
+      rec.onstart=()=>{hs({state:'listening'});micMsg('Poslouchám… řekněte odpověď italsky.');res()};
       rec.onresult=e=>{let fin='',int='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)fin+=r[0].transcript;else int+=r[0].transcript}
         if(int)hp({text:int});if(fin)hf({text:fin})};
-      rec.onerror=e=>{hs({state:'idle',reason:e.error});if(e.error==='not-allowed'||e.error==='service-not-allowed')rej({code:'not_granted'});else res()};
-      rec.onend=()=>hs({state:'idle',reason:'stopped'});rec.start()}catch(err){rej(err)}})},
-    stop(){try{rec&&rec.stop()}catch(e){}return Promise.resolve()}}}
+      rec.onerror=e=>{hs({state:'idle',reason:e.error});
+        if(['no-speech','aborted','not-allowed'].includes(e.error))micErr(e.error);
+        else{fallback=whisperDict();fallback.onPartial(hp);fallback.onFinal(hf);fallback.onState(hs);micMsg('Přepínám na vlastní rozpoznávání. Klepněte na mikrofon znovu.')}
+        res()};
+      rec.onend=()=>hs({state:'idle',reason:'stopped'});rec.start()}catch(err){fallback=whisperDict();fallback.onPartial(hp);fallback.onFinal(hf);fallback.onState(hs);res(fallback.start())}})},
+    stop(){if(fallback)return fallback.stop();try{rec&&rec.stop()}catch(e){}return Promise.resolve()}};
+  return api}
+function makeDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(SR&&!IS_IOS)return nativeDict();
+  if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder)return whisperDict();
+  return null}
 // ---------- speech ----------
 const hasTTS='speechSynthesis' in window;let claudeTTS=null,itVoices=[];
 function vScore(v){const n=v.name.toLowerCase();let sc=0;
@@ -375,13 +427,13 @@ function renderQ(){
   }else if(q.mode==='type'||q.mode==='speak'){
     const isIt=q.dir==='cz',sp=q.mode==='speak';
     h+=`<form id="tf" autocomplete="off"><input class="ans" id="ti" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" lang="${isIt?'it':'cs'}" placeholder="${isIt?'Napište italsky':'Napište česky'}">
-      ${sp&&dict?`<button type="button" class="mic" id="micBtn" aria-label="Mluvit">${MIC}</button><p class="small" style="text-align:center;margin:6px 0 0">Klepněte na mikrofon a řekněte odpověď italsky</p>`:''}
-      ${sp&&!dict?`<div class="hint">Klepněte do políčka a na klávesnici klepněte na ikonu mikrofonu. Aby iPhone rozuměl italsky, přepněte klávesnici na italskou (ikona zeměkoule).</div>`:''}
+      ${sp&&dict?`<button type="button" class="mic" id="micBtn" aria-label="Mluvit">${MIC}</button><p class="small" id="micMsg" style="text-align:center;margin:6px 0 0">Klepněte na mikrofon, řekněte odpověď italsky a klepněte znovu</p>`:''}
+      ${sp?`<div class="hint">Nejde mikrofon? Klepněte do políčka a použijte mikrofon na klávesnici (italská klávesnice).</div>`:''}
       ${isIt&&!sp?`<div class="acc">${['à','è','é','ì','ò','ù',"'"].map(c=>`<button type="button" data-c="${c}">${c}</button>`).join('')}</div>`:''}
       <div class="bar" style="padding-inline:0"><button class="btn" type="submit">Zkontrolovat</button><button class="link" type="button" id="dunno" style="width:100%">Nevím</button></div></form>`;
     $('#qmain').innerHTML=h;
     const ti=$('#ti');curIn=ti;if(!(sp&&dict))setTimeout(()=>ti.focus(),50);
-    if(sp&&dict){bindDict();$('#micBtn').onclick=()=>{if(dictOn){dict.stop().catch(()=>{});return}ti.value='';dict.start().catch(e=>{if(e&&e.code==='not_granted'){dict=null;renderQ()}})}}
+    if(sp&&dict){bindDict();$('#micBtn').onclick=()=>{if(dictOn){dict.stop().catch(()=>{});return}ti.value='';dict.start().catch(e=>micErr(e&&e.code||'error'))}}
     $('#tf').onclick=e=>{const c=e.target.closest('[data-c]');if(!c)return;const p=ti.selectionStart??ti.value.length;ti.value=ti.value.slice(0,p)+c.dataset.c+ti.value.slice(ti.selectionEnd??p);ti.focus();ti.setSelectionRange(p+1,p+1)};
     $('#dunno').onclick=()=>{if(Q.locked)return;Q.locked=true;answer_(false,answer)};
     $('#tf').onsubmit=e=>{e.preventDefault();if(Q.locked||!ti.value.trim())return;Q.locked=true;ti.blur();
@@ -527,7 +579,7 @@ async function boot(){
   $('#storeNote').textContent='Pokrok se ukládá v tomto zařízení.';
   if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
   const C=window.claude;if(!C||!C.use){
-    dict=webDict();
+    dict=makeDict();
     $('#srcSeg').hidden=true;$('#srcPhoto').hidden=true;$('#srcText').hidden=false;
     $('#storeNote').textContent='Pokrok i lekce přidané v aplikaci se ukládají v tomto telefonu.';return}
   C.use('dictation').then(d=>{if(d)dict=d}).catch(()=>{});
