@@ -46,7 +46,7 @@ h2:first-child{margin-top:4px}
 .chip[aria-pressed=true] small{color:var(--gd)}
 .meter{height:6px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden;position:relative}.meter b,.meter i{position:absolute;left:0;top:0;height:100%}.meter i{background:#8fd1ab}.meter b{background:var(--g)}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--card);border:2px solid var(--line);border-radius:14px;padding:3px;gap:3px}
-.seg button{border:0;background:none;color:var(--ink);font:inherit;font-weight:700;font-size:14px;border-radius:10px;min-height:42px;cursor:pointer;padding:0 6px}
+.seg button{border:0;background:none;color:var(--ink);font:inherit;font-weight:700;font-size:15px;border-radius:10px;min-height:42px;cursor:pointer;padding:0 6px}
 .seg button[aria-pressed=true]{background:var(--g);color:#fff}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .btn{border:0;border-radius:16px;font:inherit;font-weight:800;font-size:17px;min-height:52px;padding:0 20px;cursor:pointer;background:var(--g);color:#fff;box-shadow:0 4px 0 #0f5232;width:100%}
@@ -130,7 +130,7 @@ select{min-height:48px}
     <h2>Směr</h2>
     <div class="seg" data-k="dir"><button data-v="cz">CZ → IT</button><button data-v="it">IT → CZ</button><button data-v="mix">Střídat</button></div>
     <h2>Způsob</h2>
-    <div class="seg" data-k="mode"><button data-v="mix">Mix</button><button data-v="choice">Výběr</button><button data-v="type">Psaní</button><button data-v="speak">Mluvit</button><button data-v="card">Kartičky</button></div>
+    <div class="seg" data-k="mode"><button data-v="mix">Mix</button><button data-v="choice">Výběr</button><button data-v="type">Psaní</button><button data-v="card">Kartičky</button></div>
     <h2>Počet otázek</h2>
     <div class="seg" data-k="count"><button data-v="10">10</button><button data-v="15">15</button><button data-v="25">25</button><button data-v="40">40</button></div>
     <h2>Nahlas</h2>
@@ -208,7 +208,7 @@ const S={base:[],custom:{},prog:{},set:{lessons:[1],kind:'w',dir:'cz',mode:'mix'
 let db=null,uid=null,sample=null;
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem('itq-'+k))}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem('itq-'+k,JSON.stringify(v))}catch(e){}};
-Object.assign(S.set,lsGet('set')||{});S.prog=lsGet('prog')||{};S.custom=lsGet('custom')||{};
+Object.assign(S.set,lsGet('set')||{});if(S.set.mode==='speak')S.set.mode='mix';S.prog=lsGet('prog')||{};S.custom=lsGet('custom')||{};
 const dref=k=>db.collection('data/users/'+uid).doc(k);
 const writing={};
 async function save(k,data){
@@ -427,8 +427,6 @@ function makeQ(item,all){
 }
 function start(items){
   if(!items.length)return;
-  if(S.set.mode==='speak'&&dict&&!(window.SpeechRecognition||window.webkitSpeechRecognition)&&typeof loadASR==='function')loadASR().catch(()=>{});
-  if(S.set.mode==='speak'&&dict&&IS_IOS)loadASR().catch(()=>{});
   const all=pool();
   Q={list:items.map(i=>makeQ(i,all)),pos:0,right:0,wrong:[],streak:0,requeued:new Set(),all,total:items.length,answered:0};
   show('quiz');renderQ();
